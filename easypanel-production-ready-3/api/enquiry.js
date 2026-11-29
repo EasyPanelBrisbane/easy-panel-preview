@@ -5,6 +5,16 @@ const MAX_TOTAL = 2 * 1024 * 1024;
 const clean = (value, max = 1500) => String(value ?? '').trim().slice(0, max);
 const respond = (res, status, message) => res.status(status).json({ message });
 
+function isLikelySalesPitch(message) {
+  const reviewPitch = /\b(?:google|business listing)\b/i.test(message)
+    && /\b(?:remove|removal|delete)\b/i.test(message)
+    && /\b(?:negative|1[ -]star|one[ -]star) reviews?\b/i.test(message);
+  const blogPitch = /\b(?:who (?:looks after|manages|runs|handles)|right person)\b/i.test(message)
+    && /\b(?:your blog|the blog)\b/i.test(message)
+    && /\b(?:an idea|guest post|content partnership)\b/i.test(message);
+  return reviewPitch || blogPitch;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return respond(res, 405, 'Method not allowed.');
@@ -27,6 +37,7 @@ export default async function handler(req, res) {
   const product = clean(data.product, 100), message = clean(data.message, 3000);
   const enquiryLabel = data.enquiry_type === 'quick' ? 'Quick enquiry' :
     data.enquiry_type === 'detailed' ? 'Detailed quote' : '';
+  const reviewLabel = data.enquiry_type === 'quick' && isLikelySalesPitch(message) ? '[Possible sales pitch]' : '';
   if (!phone && !email) return respond(res, 400, 'Enter a phone number or email address so we can get back to you.');
   if (email && !emailPattern.test(email)) return respond(res, 400, 'Please enter a valid email address.');
   if (postcode && !/^\d{4}$/.test(postcode)) return respond(res, 400, 'Please enter a four-digit postcode.');
@@ -125,7 +136,7 @@ export default async function handler(req, res) {
       headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         message: {
-          subject: ['Easy Panel enquiry', enquiryLabel, product, postcode].filter(Boolean).join(' - '),
+          subject: [reviewLabel ? `${reviewLabel} Easy Panel enquiry` : 'Easy Panel enquiry', enquiryLabel, product, postcode].filter(Boolean).join(' - '),
           body: { contentType: 'Text', content: text },
           toRecipients: [{ emailAddress: { address: mailbox } }],
           ...(email ? { replyTo: [{ emailAddress: { address: email, ...(name ? { name } : {}) } }] } : {}),
